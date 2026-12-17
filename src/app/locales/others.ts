@@ -1,0 +1,87 @@
+// Partial translations: the welcome screen, sign-in and the bottom bars.
+// Every other string falls back to English. These need a native speaker's
+// review before launch.
+type Dict = Record<string, string>;
+
+export const es: Dict = {
+  'From your farm to every table': 'De tu granja a cada mesa',
+  'Manage your animals, stock and money, and sell straight to buyers near you, wherever you farm.': 'Gestiona tus animales, existencias y dinero, y vende directamente a compradores cercanos, dondequiera que cultives.',
+  'I’m a farmer': 'Soy agricultor',
+  'I’m buying fresh food': 'Compro comida fresca',
+  'I already have an account': 'Ya tengo una cuenta',
+  'Your phone number': 'Tu número de teléfono',
+  'Send code': 'Enviar código',
+  'Enter the code': 'Introduce el código',
+  'Verify and continue': 'Verificar y continuar',
+  Continue: 'Continuar',
+  Home: 'Inicio',
+  Animals: 'Animales',
+  Sell: 'Vender',
+  Money: 'Dinero',
+  Market: 'Mercado',
+  Orders: 'Pedidos',
+  Account: 'Cuenta',
+  Basket: 'Cesta',
+  Checkout: 'Pagar',
+  'Language & region': 'Idioma y región',
+};
+
+export const pt: Dict = {
+  'From your farm to every table': 'Da sua fazenda para todas as mesas',
+  'Manage your animals, stock and money, and sell straight to buyers near you, wherever you farm.': 'Gerencie seus animais, estoque e dinheiro, e venda direto para compradores perto de você, onde quer que você produza.',
+  'I’m a farmer': 'Sou produtor',
+  'I’m buying fresh food': 'Compro alimentos frescos',
+  'I already have an account': 'Já tenho uma conta',
+  'Your phone number': 'Seu número de telefone',
+  'Send code': 'Enviar código',
+  'Enter the code': 'Digite o código',
+  'Verify and continue': 'Verificar e continuar',
+  Continue: 'Continuar',
+  Home: 'Início',
+  Animals: 'Animais',
+  Sell: 'Vender',
+  Money: 'Dinheiro',
+  Market: 'Mercado',
+  Orders: 'Pedidos',
+  Account: 'Conta',
+  Basket: 'Cesta',
+  Checkout: 'Finalizar',
+  'Language & region': 'Idioma e região',
+};
+
+export const sw: Dict = {
+  'From your farm to every table': 'Kutoka shambani kwako hadi kila meza',
+  'Manage your animals, stock and money, and sell straight to buyers near you, wherever you farm.': 'Simamia mifugo, akiba na pesa zako, na uuze moja kwa moja kwa wanunuzi walio karibu nawe, popote unapolima.',
+  'I’m a farmer': 'Mimi ni mkulima',
+  'I’m buying fresh food': 'Nanunua chakula kibichi',
+  'I already have an account': 'Tayari nina akaunti',
+  'Your phone number': 'Nambari yako ya simu',
+  'Send code': 'Tuma msimbo',
+  'Enter the code': 'Weka msimbo',
+  'Verify and continue': 'Thibitisha na uendelee',
+  Continue: 'Endelea',
+  Home: 'Nyumbani',
+  Animals: 'Mifugo',
+  Sell: 'Uza',
+  Money: 'Pesa',
+  Market: 'Soko',
+  Orders: 'Oda',
+  Account: 'Akaunti',
+  Basket: 'Kikapu',
+  'Language & region': 'Lugha na eneo',
+};
+
+export const ha: Dict = {
+  'From your farm to every table': 'Daga gonarka zuwa kowane teburi',
+  'I’m a farmer': 'Ni manomi ne',
+  'I’m buying fresh food': 'Ina sayen sabon abinci',
+  'I already have an account': 'Ina da asusu',
+  'Your phone number': 'Lambar wayarka',
+  Continue: 'Ci gaba',
+  Home: 'Gida',
+  Animals: 'Dabbobi',
+  Sell: 'Sayar',
+  Money: 'Kuɗi',
+  Market: 'Kasuwa',
+  Account: 'Asusu',
+};

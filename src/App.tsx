@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import ProtectedRoute from './components/Auth/ProtectedRoute';
@@ -15,11 +14,24 @@ import NewsDetail from './pages/NewsDetail';
 import BreedDetail from './pages/BreedDetail';
 import AnimalDetail from './pages/AnimalDetail';
 import GuideDetail from './pages/GuideDetail';
+import AppRoutes from './app/AppRoutes';
 
 function App() {
   return (
     <AuthProvider>
       <Router>
+        <Routes>
+          {/* The new mobile app from the iFarm redesign lives under /app */}
+          <Route path="/app/*" element={<AppRoutes />} />
+          <Route path="*" element={<SiteLayout />} />
+        </Routes>
+      </Router>
+    </AuthProvider>
+  );
+}
+
+function SiteLayout() {
+  return (
         <div className="min-h-screen bg-white">
           <Header />
           <main>
@@ -49,8 +61,6 @@ function App() {
           </main>
           <Footer />
         </div>
-      </Router>
-    </AuthProvider>
   );
 }
 

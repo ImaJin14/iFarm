@@ -1,13 +1,24 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error('Missing Supabase environment variables')
+/**
+ * True once VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set in .env.
+ * Without them the app still starts: the new iFarm app (/app) runs in demo mode
+ * with data kept in the browser, and the older website pages show their error
+ * states instead of crashing the whole app.
+ */
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
+
+if (!isSupabaseConfigured) {
+  console.warn('iFarm: Supabase keys are not set, so the app is running in demo mode. See .env.example.')
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+export const supabase = createClient(
+  supabaseUrl || 'http://localhost:54321',
+  supabaseAnonKey || 'demo-mode-no-key',
+)
 
 // Database types
 export type Json =
