@@ -8,7 +8,8 @@ import { seedTables } from './seed';
 
 export type Table =
   | 'profiles' | 'farms' | 'animals' | 'records' | 'stock'
-  | 'listings' | 'orders' | 'subscriptions' | 'notices' | 'tasks';
+  | 'listings' | 'orders' | 'subscriptions' | 'notices' | 'tasks'
+  | 'payouts' | 'members' | 'support' | 'payments';
 
 export type Filter = Record<string, string | number | boolean>;
 type Row = { id: string } & Record<string, unknown>;
@@ -22,6 +23,9 @@ export interface Store {
   list<T>(table: Table, filter?: Filter): Promise<T[]>;
   upsert<T extends { id: string }>(table: Table, row: T): Promise<void>;
   update(table: Table, id: string, patch: Record<string, unknown>): Promise<void>;
+  remove(table: Table, id: string): Promise<void>;
+  /** Stores a (already resized) JPEG and returns a URL the app can show. */
+  uploadPhoto(photo: Blob, folder: string): Promise<string>;
 }
 
 export function newId(): string {
@@ -80,10 +84,11 @@ const demoStore: Store = {
     localStorage.removeItem(DEMO_SESSION);
   },
   async list<T>(table: Table, filter?: Filter) {
-    return readDemo()[table].filter((r) => matches(r, filter)) as unknown as T[];
+    return (readDemo()[table] ?? []).filter((r) => matches(r, filter)) as unknown as T[];
   },
   async upsert(table, row) {
     const t = readDemo();
+    t[table] = t[table] ?? [];
     const i = t[table].findIndex((r) => r.id === row.id);
     if (i >= 0) t[table][i] = row as unknown as Row;
     else t[table].push(row as unknown as Row);
@@ -91,8 +96,22 @@ const demoStore: Store = {
   },
   async update(table, id, patch) {
     const t = readDemo();
-    t[table] = t[table].map((r) => (r.id === id ? { ...r, ...patch } : r));
+    t[table] = (t[table] ?? []).map((r) => (r.id === id ? { ...r, ...patch } : r));
     writeDemo(t);
+  },
+  async remove(table, id) {
+    const t = readDemo();
+    t[table] = (t[table] ?? []).filter((r) => r.id !== id);
+    writeDemo(t);
+  },
+  async uploadPhoto(photo) {
+    // Demo mode keeps the small JPEG inline as a data URL.
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error('Could not read the photo.'));
+      reader.readAsDataURL(photo);
+    });
   },
 };
 
@@ -118,6 +137,9 @@ function fromDb(obj: Record<string, unknown>) {
 }
 
 const tableName = (t: Table) => `app_${t}`;
+
+/** Public Storage bucket created by the 20261217120000 migration. */
+export const PHOTO_BUCKET = 'app-photos';
 
 const supabaseStore: Store = {
   mode: 'supabase',
@@ -152,6 +174,19 @@ const supabaseStore: Store = {
   async update(table, id, patch) {
     const { error } = await supabase.from(tableName(table)).update(mapKeys(patch, snake)).eq('id', id);
     if (error) throw error;
+  },
+  async remove(table, id) {
+    const { error } = await supabase.from(tableName(table)).delete().eq('id', id);
+    if (error) throw error;
+  },
+  async uploadPhoto(photo, folder) {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user.id;
+    if (!uid) throw new Error('Not signed in');
+    const path = `${uid}/${folder}/${newId()}.jpg`;
+    const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(path, photo, { contentType: 'image/jpeg', upsert: false });
+    if (error) throw error;
+    return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
   },
 };
 

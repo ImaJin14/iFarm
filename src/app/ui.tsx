@@ -1,5 +1,5 @@
 // Shared building blocks for the iFarm app screens, styled after the redesign.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Bell, Banknote, Home, Minus, Plus, ShoppingBasket, Store, User, PawPrint, Tag, ReceiptText,
@@ -34,13 +34,14 @@ function NavItem({ to, icon, label, end }: { to: string; icon: ReactNode; label:
 }
 
 function FarmNav() {
-  const { t } = useApp();
+  const { t, db } = useApp();
+  const canSell = db.access !== 'record';
   return (
-    <nav aria-label="Main" className="sticky bottom-0 grid h-[72px] grid-cols-4 border-t border-line bg-white">
+    <nav aria-label="Main" className={`sticky bottom-0 grid h-[72px] border-t border-line bg-white ${canSell ? 'grid-cols-4' : 'grid-cols-3'}`}>
       <NavItem to="/app/farm" end icon={<Home size={22} />} label={t('Home')} />
       <NavItem to="/app/farm/animals" icon={<PawPrint size={22} />} label={t('Animals')} />
-      <NavItem to="/app/farm/sell" icon={<Tag size={22} />} label={t('Sell')} />
-      <NavItem to="/app/farm/money" icon={<Banknote size={22} />} label={t('Money')} />
+      {canSell && <NavItem to="/app/farm/sell" icon={<Tag size={22} />} label={t('Sell')} />}
+      {canSell ? <NavItem to="/app/farm/money" icon={<Banknote size={22} />} label={t('Money')} /> : <NavItem to="/app/profile" icon={<User size={22} />} label={t('Account')} />}
     </nav>
   );
 }
@@ -227,7 +228,8 @@ export function Initials({ name, tone = 'harvest' }: { name: string; tone?: 'har
 }
 
 /** Stand-in for a photo, like the design's dashed photo boxes. */
-export function PhotoBox({ label, className = 'h-40', tint = '#F3E7D3' }: { label: string; className?: string; tint?: string }) {
+export function PhotoBox({ label, className = 'h-40', tint = '#F3E7D3', src }: { label: string; className?: string; tint?: string; src?: string }) {
+  if (src) return <img src={src} alt="" className={`w-full rounded-2xl object-cover ${className}`} />;
   return (
     <div className={`flex items-center justify-center rounded-2xl text-xs text-ink-muted ${className}`} style={{ background: tint }}>
       {label}
@@ -257,6 +259,36 @@ export function ErrorNote() {
     <div role="alert" className="flex items-start gap-3 rounded-xl bg-alarm-soft px-4 py-3 text-sm text-alarm-ink">
       <span className="flex-1">{error}</span>
       <button type="button" onClick={clearError} className="font-semibold">{t('Close')}</button>
+    </div>
+  );
+}
+
+/** Pick or take a photo; shows the current one and uploads the new one. */
+export function PhotoPicker({ value, onChange, folder, label, className = 'h-40' }: {
+  value?: string; onChange: (url: string | undefined) => void; folder: 'listings' | 'animals' | 'farms'; label: string; className?: string;
+}) {
+  const { t, uploadPhoto } = useApp();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="relative block cursor-pointer">
+        <PhotoBox label={busy ? t('Uploading photo…') : label} src={busy ? undefined : value} className={className} />
+        <input
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="absolute inset-0 opacity-0"
+          aria-label={label}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            setBusy(true);
+            try { onChange(await uploadPhoto(file, folder)); } catch { /* shown by ErrorNote */ } finally { setBusy(false); }
+          }}
+        />
+      </label>
+      {value && !busy && <button type="button" onClick={() => onChange(undefined)} className="self-start text-sm font-semibold text-alarm">{t('Remove photo')}</button>}
     </div>
   );
 }

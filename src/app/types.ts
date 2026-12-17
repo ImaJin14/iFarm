@@ -36,6 +36,80 @@ export interface Farm {
   ratingCount: number;
   verified: boolean;
   pickupNote: string;
+  photo?: string;
+  ownerName?: string;
+  country?: string;
+  region?: string;
+  city?: string;
+  postcode?: string;
+  directions?: string;
+  size?: number;
+  sizeUnit?: 'ha' | 'acre' | 'm2';
+  about?: string;
+  pickup?: PickupSettings;
+}
+
+export interface PickupSettings {
+  pickup: boolean;
+  from: string; // "16:00"
+  until: string;
+  days: 'every' | 'weekdays' | 'market';
+  delivery: boolean;
+  buyerPaysFee: boolean;
+  fee: number;
+  rangeKm: number;
+  area: 'city' | 'nearby' | 'region' | 'agree';
+}
+
+export interface Payout {
+  /** Same as farmId: one payout account per farm. Owner-only. */
+  id: string;
+  farmId: string;
+  method: 'momo' | 'bank' | 'paypal';
+  provider: string;
+  account: string;
+  holder: string;
+  schedule: 'order' | 'day' | 'week';
+  updatedAt: string;
+}
+
+export type MemberAccess = 'record' | 'sell' | 'full';
+
+export interface Member {
+  id: string;
+  farmId: string;
+  farmName: string;
+  phone: string;
+  name: string;
+  access: MemberAccess;
+  status: 'invited' | 'active';
+  createdAt: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  userId: string;
+  channel: 'whatsapp' | 'call' | 'sms';
+  phone: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface PaymentTx {
+  id: string;
+  userId: string;
+  kind: 'order' | 'plan';
+  /** Order ids, or the farm id for a plan payment. */
+  refIds: string[];
+  amount: number;
+  currency: CurrencyCode;
+  method: PayMethodId;
+  /** 'test' until a real provider is connected. */
+  provider: string;
+  status: 'pending' | 'paid' | 'failed';
+  /** For a plan payment: what to switch on when it is paid. */
+  planChoice?: { plan: PlanId; cycle: Cycle; autoRenew: boolean };
+  createdAt: string;
 }
 
 export interface AnimalGroup {
@@ -54,6 +128,7 @@ export interface AnimalGroup {
   notes?: string;
   health: HealthState;
   status: string;
+  photo?: string;
   createdAt: string;
 }
 
@@ -104,6 +179,7 @@ export interface Listing {
   description: string;
   active: boolean;
   distanceKm?: number;
+  photo?: string;
   createdAt: string;
 }
 
@@ -196,6 +272,11 @@ export interface Db {
   subscription: Subscription | null;
   notices: Notice[];
   tasks: Task[];
+  members: Member[];
+  payout: Payout | null;
+  payments: PaymentTx[];
+  /** How the signed-in user reaches db.farm: as its owner or as a team member. */
+  access: 'owner' | MemberAccess | null;
 }
 
 export interface CartLine {

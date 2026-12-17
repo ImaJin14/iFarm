@@ -7,10 +7,12 @@ import {
   type CurrencyCode, type PayMethodId,
 } from './region';
 import type {
-  AnimalGroup, CartLine, Db, Farm, FarmRecord, Listing, Notice, Order, OrderStatus, Profile, Role, Settings, StockItem, Subscription, Task,
+  AnimalGroup, CartLine, Db, Farm, FarmRecord, Listing, Member, MemberAccess, Notice, Order, OrderStatus, PaymentTx, Payout,
+  PickupSettings, Profile, Role, Settings, StockItem, Subscription, SupportMessage, Task,
 } from './types';
+import { shrinkPhoto } from './photos';
 
-const EMPTY: Db = { profile: null, farm: null, animals: [], records: [], stock: [], listings: [], orders: [], subscription: null, notices: [], tasks: [] };
+const EMPTY: Db = { profile: null, farm: null, animals: [], records: [], stock: [], listings: [], orders: [], subscription: null, notices: [], tasks: [], members: [], payout: null, payments: [], access: null };
 const PREFS_KEY = 'ifarm.prefs';
 const CART_KEY = 'ifarm.cart';
 
@@ -35,25 +37,43 @@ function addMonths(iso: string, months: number) {
 
 async function loadDb(userId: string): Promise<Db> {
   const [profile] = await store.list<Profile>('profiles', { id: userId });
-  const [farm] = await store.list<Farm>('farms', { ownerId: userId });
+  let [farm] = await store.list<Farm>('farms', { ownerId: userId });
+  let access: Db['access'] = farm ? 'owner' : null;
+  if (!farm && profile) {
+    // A team member works on the farm that invited their phone number.
+    const [invite] = await store.list<Member>('members', { phone: profile.phone });
+    if (invite) {
+      [farm] = await store.list<Farm>('farms', { id: invite.farmId });
+      if (farm) access = invite.access;
+      if (farm && invite.status === 'invited') await store.update('members', invite.id, { status: 'active', name: profile.name });
+    }
+  }
   const market = await store.list<Listing>('listings', { active: true });
   const bought = await store.list<Order>('orders', { buyerId: userId });
   const notices = await store.list<Notice>('notices', { userId });
+  const payments = await store.list<PaymentTx>('payments', { userId });
   if (!farm) {
-    return { ...EMPTY, profile: profile ?? null, listings: market, orders: bought, notices };
+    return { ...EMPTY, profile: profile ?? null, listings: market, orders: bought, notices, payments };
   }
-  const [animals, records, stock, own, sold, subs, tasks] = await Promise.all([
+  const owner = access === 'owner';
+  const canSell = access === 'owner' || access === 'sell' || access === 'full';
+  const [animals, records, stock, own, sold, subs, tasks, members, payouts] = await Promise.all([
     store.list<AnimalGroup>('animals', { farmId: farm.id }),
     store.list<FarmRecord>('records', { farmId: farm.id }),
     store.list<StockItem>('stock', { farmId: farm.id }),
     store.list<Listing>('listings', { farmId: farm.id }),
-    store.list<Order>('orders', { farmId: farm.id }),
+    canSell ? store.list<Order>('orders', { farmId: farm.id }) : Promise.resolve([] as Order[]),
     store.list<Subscription>('subscriptions', { farmId: farm.id }),
     store.list<Task>('tasks', { farmId: farm.id }),
+    store.list<Member>('members', { farmId: farm.id }),
+    owner ? store.list<Payout>('payouts', { farmId: farm.id }) : Promise.resolve([] as Payout[]),
   ]);
   const listings = [...market.filter((l) => l.farmId !== farm.id), ...own];
   const orders = [...bought.filter((o) => o.farmId !== farm.id), ...sold];
-  return { profile: profile ?? null, farm, animals, records, stock, listings, orders, subscription: subs[0] ?? null, notices, tasks };
+  return {
+    profile: profile ?? null, farm, animals, records, stock, listings, orders, subscription: subs[0] ?? null, notices, tasks,
+    members, payout: payouts[0] ?? null, payments, access,
+  };
 }
 
 function useAppValue() {
@@ -162,7 +182,9 @@ function useAppValue() {
           settings: { ...prefs, currency: prefs.currency ?? country.currency },
         };
         await store.upsert('profiles', profile);
-        if (input.role === 'farmer') await actions.ensureFarm(input.farmName || input.name, input.location);
+        // Someone invited to a farm's team works on that farm instead of a new one.
+        const [invite] = await store.list<Member>('members', { phone: input.phone });
+        if (input.role === 'farmer' && !invite) await actions.ensureFarm(input.farmName || input.name, input.location);
       });
     },
 
@@ -179,7 +201,7 @@ function useAppValue() {
       if (!db.profile) return Promise.resolve();
       return run(async () => {
         await store.update('profiles', db.profile!.id, { role });
-        if (role === 'farmer') await actions.ensureFarm(db.profile!.name, db.profile!.location);
+        if (role === 'farmer' && !db.farm) await actions.ensureFarm(db.profile!.name, db.profile!.location);
       });
     },
 
@@ -338,6 +360,91 @@ function useAppValue() {
     cancelSubscription(cancel: boolean) {
       if (!db.subscription) return Promise.resolve();
       return run(() => store.update('subscriptions', db.subscription!.id, cancel ? { status: 'cancelling', autoRenew: false } : { status: 'active', autoRenew: true }));
+    },
+
+    /** Resizes the photo and stores it; returns the URL to save on the row. */
+    async uploadPhoto(file: File, folder: 'listings' | 'animals' | 'farms') {
+      setError(null);
+      try {
+        return await store.uploadPhoto(await shrinkPhoto(file), folder);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        throw e;
+      }
+    },
+
+    saveFarm(patch: Partial<Omit<Farm, 'id' | 'ownerId' | 'plan' | 'ratingAvg' | 'ratingCount' | 'verified'>>) {
+      if (!farm) return Promise.reject(new Error('No farm'));
+      return run(async () => {
+        await store.update('farms', farm.id, patch);
+        // Listings carry a copy of the farm's name for the market.
+        if (patch.name && patch.name !== farm.name) {
+          for (const l of db.listings.filter((x) => x.farmId === farm.id)) await store.update('listings', l.id, { farmName: patch.name });
+        }
+      });
+    },
+
+    savePickup(p: PickupSettings) {
+      if (!farm) return Promise.reject(new Error('No farm'));
+      const note = [p.pickup ? `Farm gate, ${p.from} to ${p.until}` : null, p.delivery ? 'delivery available' : null].filter(Boolean).join(' · ');
+      return run(() => store.update('farms', farm.id, { pickup: p, pickupNote: note }));
+    },
+
+    savePayout(p: Omit<Payout, 'id' | 'farmId' | 'updatedAt'>) {
+      if (!farm) return Promise.reject(new Error('No farm'));
+      return run(() => store.upsert<Payout>('payouts', { ...p, id: farm.id, farmId: farm.id, updatedAt: new Date().toISOString() }));
+    },
+
+    /** Records the invite. 'limit' when the plan has no room for another person. */
+    async inviteMember(phone: string, name: string, access: MemberAccess): Promise<'ok' | 'limit' | 'exists'> {
+      if (!farm) throw new Error('No farm');
+      if (db.members.length + 1 >= plan.limits.members) return 'limit';
+      if (db.members.some((m) => m.phone === phone) || db.profile?.phone === phone) return 'exists';
+      await run(() => store.upsert<Member>('members', {
+        id: newId(), farmId: farm.id, farmName: farm.name, phone, name, access, status: 'invited', createdAt: new Date().toISOString(),
+      }));
+      return 'ok';
+    },
+
+    setMemberAccess(id: string, access: MemberAccess) {
+      return run(() => store.update('members', id, { access }));
+    },
+
+    removeMember(id: string) {
+      return run(() => store.remove('members', id));
+    },
+
+    sendSupport(channel: SupportMessage['channel'], message: string) {
+      if (!db.profile) return Promise.reject(new Error('Not signed in'));
+      const me = db.profile;
+      return run(() => store.upsert<SupportMessage>('support', {
+        id: newId(), userId: me.id, channel, phone: me.phone, message, createdAt: new Date().toISOString(),
+      }));
+    },
+
+    /**
+     * Starts a payment. Only the test provider exists: it moves no money and
+     * waits for the Approve or Decline press on the payment screen.
+     */
+    startPayment(input: Omit<PaymentTx, 'id' | 'userId' | 'provider' | 'status' | 'createdAt'>) {
+      if (!db.profile) return Promise.reject(new Error('Not signed in'));
+      const tx: PaymentTx = { ...input, id: newId(), userId: db.profile.id, provider: 'test', status: 'pending', createdAt: new Date().toISOString() };
+      return run(async () => {
+        await store.upsert('payments', tx);
+        return tx;
+      });
+    },
+
+    finishTestPayment(tx: PaymentTx, approved: boolean) {
+      return run(async () => {
+        await store.update('payments', tx.id, { status: approved ? 'paid' : 'failed' });
+        if (!approved) return;
+        if (tx.kind === 'order') {
+          for (const id of tx.refIds) await store.update('orders', id, { paymentStatus: 'paid' });
+        } else if (tx.planChoice) {
+          await actions.subscribe(tx.planChoice.plan, tx.planChoice.cycle, tx.method, tx.planChoice.autoRenew);
+        }
+      });
     },
 
     markAllRead() {

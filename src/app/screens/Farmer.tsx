@@ -5,7 +5,7 @@ import { useApp } from '../AppState';
 import { HEALTH_LABEL, HEALTH_STYLE, KIND_LABEL, KIND_ORDER, RECORD_LABEL, ageInMonths, startOfToday } from '../labels';
 import type { AnimalGroup, AnimalKind, HealthState, RecordType, Sex } from '../types';
 import {
-  BellLink, Button, Card, Chips, Empty, ErrorNote, Field, Initials, PhotoBox, Screen, SectionTitle, Tabs, Toggle, TopBar, inputClass,
+  BellLink, Button, Card, Chips, Empty, ErrorNote, Field, Initials, PhotoBox, PhotoPicker, Screen, SectionTitle, Tabs, Toggle, TopBar, inputClass,
 } from '../ui';
 
 function useFarmMoney(fromIso: string, toIso: string) {
@@ -59,6 +59,9 @@ export function FarmHome() {
     { label: t('Harvest'), to: '/app/farm/record?type=harvest', icon: <Egg size={22} /> },
     { label: t('Sell'), to: '/app/farm/sell', icon: <Tag size={22} />, accent: true },
   ];
+  // Workers with "Record only" don't see money, sales or the plan.
+  const canSell = db.access !== 'record';
+  if (!canSell) quick.pop();
 
   return (
     <Screen nav="farm">
@@ -66,13 +69,13 @@ export function FarmHome() {
         <div className="flex flex-col gap-0.5">
           <Link to="/app/profile" className="text-[13px] text-ink-muted">{today} · {t('Profile')}</Link>
           <h1 className="font-display text-[26px] font-bold tracking-tight">{db.farm.name}</h1>
-          <Link to={plan.id === 'starter' ? '/app/plans' : '/app/subscription'} className="mt-1 self-start rounded-[10px] bg-harvest-soft px-2.5 py-1 text-xs font-semibold text-harvest-ink">{planLine}</Link>
+          {db.access === 'owner' && <Link to={plan.id === 'starter' ? '/app/plans' : '/app/subscription'} className="mt-1 self-start rounded-[10px] bg-harvest-soft px-2.5 py-1 text-xs font-semibold text-harvest-ink">{planLine}</Link>}
         </div>
         <BellLink />
       </div>
       <ErrorNote />
 
-      <Link to="/app/farm/money" className="flex flex-col gap-4 rounded-[20px] bg-forest p-5 text-white">
+      {canSell && <Link to="/app/farm/money" className="flex flex-col gap-4 rounded-[20px] bg-forest p-5 text-white">
         <div className="flex items-center justify-between">
           <span className="text-[13px] text-forest-mist">{t("This month's profit")}</span>
           {change !== null && <span className="rounded-xl bg-white/15 px-2.5 py-1 text-xs">{change >= 0 ? '+' : ''}{change}% {t('vs last month')}</span>}
@@ -82,9 +85,9 @@ export function FarmHome() {
           <div className="flex flex-col gap-0.5 rounded-xl bg-white/10 px-3 py-2.5"><span className="text-xs text-forest-mist">{t('Sales')}</span><span className="text-[15px] font-semibold">{fmt.money(now.income)}</span></div>
           <div className="flex flex-col gap-0.5 rounded-xl bg-white/10 px-3 py-2.5"><span className="text-xs text-forest-mist">{t('Costs')}</span><span className="text-[15px] font-semibold">{fmt.money(now.costs)}</span></div>
         </div>
-      </Link>
+      </Link>}
 
-      <div className="grid grid-cols-4 gap-2.5">
+      <div className={`grid gap-2.5 ${quick.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
         {quick.map((q) => (
           <Link key={q.to} to={q.to} className={`flex flex-col items-center gap-1.5 rounded-[14px] border border-line px-1 py-3 text-[11px] ${q.accent ? 'bg-harvest font-semibold' : 'bg-white font-medium'}`}>
             {q.icon}{q.label}
@@ -211,7 +214,7 @@ export function AnimalDetail() {
   return (
     <Screen>
       <TopBar title={`${t('Tag')} ${a.tag}`} back="/app/farm/animals" right={<Link to={`/app/farm/animals/${a.id}/edit`} className="text-sm font-semibold text-forest">{t('Edit')}</Link>} />
-      <PhotoBox label={t('[Photo]')} className="h-44" />
+      <PhotoBox label={t('[Photo]')} className="h-44" src={a.photo} />
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-2xl font-bold">{a.name}</h2>
         <span className="text-sm text-ink-muted">{[a.breed, a.isBatch ? t('{n} animals', { n: a.count.toLocaleString(lang) }) : t(a.sex === 'female' ? 'female' : a.sex === 'male' ? 'male' : 'mixed'), a.pen].filter(Boolean).join(' · ')}</span>
@@ -276,6 +279,7 @@ export function AnimalForm() {
   const [health, setHealth] = useState<HealthState>(existing?.health ?? 'healthy');
   const [status, setStatus] = useState(existing?.status ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
+  const [photo, setPhoto] = useState<string | undefined>(existing?.photo);
   const [saved, setSaved] = useState<AnimalGroup | null>(null);
   const pens = Array.from(new Set(db.animals.map((a) => a.pen).filter(Boolean))) as string[];
 
@@ -291,7 +295,7 @@ export function AnimalForm() {
       id: existing?.id, kind, isBatch, tag: tag.trim(), name: name.trim() || tag.trim(), breed: breed.trim(), sex: isBatch ? 'mixed' : sex,
       count: n, birthDate: birth ? new Date(birth).toISOString() : undefined,
       weightKg: Number.isFinite(w) ? (settings.weight === 'kg' ? w : w / 2.20462) : undefined,
-      pen: pen.trim() || undefined, notes: notes.trim() || undefined, health, status: status.trim() || t(HEALTH_LABEL[health]),
+      pen: pen.trim() || undefined, notes: notes.trim() || undefined, health, status: status.trim() || t(HEALTH_LABEL[health]), photo,
     });
     setSaved(row);
   }
@@ -343,6 +347,7 @@ export function AnimalForm() {
       </Field>
       <Field label={t('Status line')} hint={t('Shown under the name, for example “Pregnant · due 12 Dec”.')}><input className={inputClass} value={status} onChange={(e) => setStatus(e.target.value)} /></Field>
       <Field label={t('Notes')}><textarea rows={3} className={`${inputClass} h-auto py-3`} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+      <PhotoPicker value={photo} onChange={setPhoto} folder="animals" label={t('Add a photo')} className="h-36" />
     </Screen>
   );
 }

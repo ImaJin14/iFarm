@@ -5,7 +5,7 @@ import { useApp } from '../AppState';
 import { CATEGORY_LABEL, addDays } from '../labels';
 import type { MarketCategory, Order, StockItem } from '../types';
 import {
-  Button, Card, Chips, Empty, ErrorNote, Field, Initials, Screen, SectionTitle, Stepper, Tabs, Toggle, TopBar, inputClass,
+  Button, Card, Chips, Empty, ErrorNote, Field, Initials, PhotoPicker, Screen, SectionTitle, Stepper, Tabs, Toggle, TopBar, inputClass,
 } from '../ui';
 
 function daysLeft(s: StockItem) {
@@ -146,10 +146,12 @@ export function Sell() {
   const previous = mine.find((l) => l.stockItemId === pick);
   const [price, setPrice] = useState(previous ? String(previous.price) : '');
   const [category, setCategory] = useState<MarketCategory>(guessCategory(item?.name ?? ''));
-  const [pickup, setPickup] = useState(true);
-  const [delivery, setDelivery] = useState(true);
-  const [fee, setFee] = useState('1000');
+  const defaults = db.farm?.pickup;
+  const [pickup, setPickup] = useState(defaults?.pickup ?? true);
+  const [delivery, setDelivery] = useState(defaults?.delivery ?? true);
+  const [fee, setFee] = useState(String(defaults ? (defaults.buyerPaysFee ? defaults.fee : 0) : 1000));
   const [description, setDescription] = useState('');
+  const [photo, setPhoto] = useState<string | undefined>();
 
   const name = item?.name ?? customName;
   const unitWord = item ? item.unit.replace(/s$/, '') : customUnit || 'unit';
@@ -171,7 +173,7 @@ export function Sell() {
   async function publish() {
     const result = await publishListing({
       stockItemId: item?.id, name: name.trim(), category, unit: unitWord, price: p, quantity: qty, pickup, delivery,
-      deliveryFee: delivery ? parseFloat(fee) || 0 : 0, description: description.trim(),
+      deliveryFee: delivery ? parseFloat(fee) || 0 : 0, description: description.trim(), photo,
     });
     if (result === 'limit') navigate(`/app/plans/limit?item=${encodeURIComponent(name.trim())}`);
     else navigate('/app/farm');
@@ -209,6 +211,7 @@ export function Sell() {
           </div>
         )}
       </section>
+      <PhotoPicker value={photo} onChange={setPhoto} folder="listings" label={t('Add a photo buyers will see')} className="h-36" />
       <Field label={t('Market section')}>
         <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value as MarketCategory)}>
           {SELL_CATEGORIES.map((c) => <option key={c} value={c}>{t(CATEGORY_LABEL[c])}</option>)}
@@ -338,24 +341,11 @@ export function Money() {
   inPeriod.forEach((x) => x.lines.forEach((l) => byProduct.set(l.name, (byProduct.get(l.name) ?? 0) + l.price * l.qty)));
   const sources = [...byProduct.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
 
-  function exportCsv() {
-    if (!plan.limits.reports) {
-      navigate('/app/plans');
-      return;
-    }
-    const rows = [['Date', 'What', 'Detail', 'Amount'], ...tx.map((x) => [x.date.slice(0, 10), x.what, x.meta, String(x.amount)])];
-    const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ifarm-money-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+
 
   return (
     <Screen nav="farm">
-      <TopBar title={t('Money')} right={<button type="button" onClick={exportCsv} className="flex items-center gap-1.5 text-sm font-semibold text-forest"><Download size={16} />{plan.limits.reports ? t('Export') : t('Export (Pro)')}</button>} />
+      <TopBar title={t('Money')} right={<button type="button" onClick={() => navigate(plan.limits.reports ? '/app/farm/money/export' : '/app/plans')} className="flex items-center gap-1.5 text-sm font-semibold text-forest"><Download size={16} />{plan.limits.reports ? t('Export') : t('Export (Pro)')}</button>} />
       <Tabs value={period} onChange={setPeriod} options={[{ value: 'week' as const, label: t('Week') }, { value: 'month' as const, label: t('Month') }, { value: 'year' as const, label: t('Year') }]} />
       <div className="grid grid-cols-3 gap-2.5">
         <Card className="flex flex-col gap-0.5 p-3"><span className="text-xs text-ink-muted">{t('Income')}</span><span className="text-sm font-semibold text-forest">{fmt.money(income)}</span></Card>

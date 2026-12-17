@@ -25,6 +25,9 @@ export function Profile() {
   const p = db.profile;
   if (!p) return null;
   const isFarmer = p.role === 'farmer';
+  const owner = db.access === 'owner';
+  const manage = owner || db.access === 'full';
+  const sell = manage || db.access === 'sell';
   const country = countryByIso(settings.country);
   const lang = LANGUAGES.find((l) => l.code === settings.language)?.name ?? settings.language;
 
@@ -35,7 +38,7 @@ export function Profile() {
         <Initials name={p.name} tone={isFarmer ? 'forest' : 'harvest'} />
         <div className="flex flex-1 flex-col">
           <span className="text-[17px] font-semibold">{p.name}</span>
-          <span className="text-xs text-ink-muted">{p.phone}{db.farm ? ` · ${db.farm.name}` : ''}{p.location ? ` · ${p.location}` : ''}</span>
+          <span className="text-xs text-ink-muted">{p.phone}{db.farm ? ` · ${db.farm.name}` : ''}{db.access && db.access !== 'owner' ? ` · ${t('team member')}` : ''}{p.location ? ` · ${p.location}` : ''}</span>
         </div>
       </Card>
       <section className="flex flex-col gap-2.5">
@@ -50,11 +53,16 @@ export function Profile() {
         <section className="flex flex-col gap-2.5">
           <SectionTitle>{t('Farm')}</SectionTitle>
           <Card className="flex flex-col">
-            <Row to="/app/subscription" label={t('Plan')} meta={t(plan.name)} />
-            <Row to="/app/plans" label={t('Compare plans')} />
+            {owner && <Row to="/app/subscription" label={t('Plan')} meta={t(plan.name)} />}
+            {owner && <Row to="/app/plans" label={t('Compare plans')} />}
+            {manage && <Row to="/app/farm/details" label={t('Farm details')} />}
+            {manage && <Row to="/app/farm/pickup" label={t('Pickup and delivery')} />}
+            {owner && <Row to="/app/payout" label={t('Payout account')} meta={db.payout ? db.payout.provider : t('Not set')} />}
+            {owner && <Row to="/app/team" label={t('Team')} meta={t('{n} people', { n: db.members.length + 1 })} />}
             <Row to="/app/farm/stock" label={t('Stock & supplies')} />
-            <Row to="/app/farm/orders" label={t('Orders to my farm')} />
-            <Row to="/app/farm/money" label={t('Money')} />
+            {sell && <Row to="/app/farm/orders" label={t('Orders to my farm')} />}
+            {sell && <Row to="/app/farm/money" label={t('Money')} />}
+            {sell && <Row to="/app/farm/money/export" label={t('Export report')} />}
           </Card>
         </section>
       )}
@@ -64,6 +72,7 @@ export function Profile() {
           <Row to="/app/region" label={t('Language & region')} meta={`${lang} · ${t(country.name)}`} />
           <Row to="/app/notifications" label={t('Notifications')} />
           {!isFarmer && <Row to="/app/market/orders" label={t('My orders')} />}
+          <Row to="/app/help" label={t('Help')} />
         </Card>
       </section>
       <Button variant="ghost" onClick={async () => { await signOut(); navigate('/app/welcome'); }}>{t('Sign out')}</Button>

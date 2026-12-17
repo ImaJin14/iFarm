@@ -56,7 +56,7 @@ export function Plans() {
 }
 
 export function Subscribe() {
-  const { t, fmt, settings, subscribe, db } = useApp();
+  const { t, fmt, settings, subscribe, startPayment, db } = useApp();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const planId = (params.get('plan') as PlanId) || 'pro';
@@ -70,7 +70,15 @@ export function Subscribe() {
 
   return (
     <Screen footer={
-      <Button disabled={busy} onClick={async () => { setBusy(true); try { await subscribe(planId, cycle, pay, renew); navigate('/app/subscription'); } finally { setBusy(false); } }}>
+      <Button disabled={busy} onClick={async () => {
+        setBusy(true);
+        try {
+          if (price <= 0 || !db.farm) { await subscribe(planId, cycle, pay, renew); navigate('/app/subscription'); return; }
+          // Test mode: the plan starts once the test payment is approved.
+          const tx = await startPayment({ kind: 'plan', refIds: [db.farm.id], amount: price, currency: settings.currency, method: pay, planChoice: { plan: planId, cycle, autoRenew: renew } });
+          navigate(`/app/pay/${tx.id}`);
+        } finally { setBusy(false); }
+      }}>
         {t('Start {plan}', { plan: t(p.name) })}
       </Button>
     }>
@@ -95,7 +103,7 @@ export function Subscribe() {
         </Card>
       </section>
       <Toggle on={renew} onChange={setRenew} label={t('Renew automatically')} meta={t('You can turn this off any time.')} />
-      <p className="text-xs text-ink-muted">{t('No payment is taken yet. This records your plan; charging starts once a payment provider is connected.')}</p>
+      <p className="text-xs text-ink-muted">{t('Payments run in test mode for now: you approve a test payment and no real money is taken.')}</p>
     </Screen>
   );
 }
@@ -112,7 +120,7 @@ export function Subscription() {
   const usage = [
     { label: t('Animals'), used: db.animals.reduce((n, a) => n + a.count, 0), max: plan.limits.animals },
     { label: t('Products for sale'), used: db.listings.filter((l) => l.farmId === db.farm?.id && l.active).length, max: plan.limits.listings },
-    { label: t('Team members'), used: 1, max: plan.limits.members },
+    { label: t('Team members'), used: db.members.length + 1, max: plan.limits.members },
   ];
   const paid = s && plan.id !== 'starter';
 
@@ -181,7 +189,8 @@ export function Limit() {
   const { db, t, fmt, plan, settings, setListingActive } = useApp();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const what = params.get('what') === 'animals' ? 'animals' : 'listings';
+  const w = params.get('what');
+  const what: 'animals' | 'members' | 'listings' = w === 'animals' || w === 'members' ? w : 'listings';
   const item = params.get('item');
   const mine = db.listings.filter((l) => l.farmId === db.farm?.id && l.active);
   const pro = planById('pro');
@@ -191,17 +200,20 @@ export function Limit() {
     <Screen footer={
       <div className="flex flex-col gap-2">
         <Link to="/app/plans/subscribe?plan=pro" className="flex h-14 items-center justify-center rounded-2xl bg-forest font-semibold text-white">{t('Upgrade to Pro · {price} / month', { price: fmt.money(priceOf('pro', settings.currency, 'month'), settings.currency) })}</Link>
-        <Button variant="ghost" onClick={() => navigate(what === 'animals' ? '/app/farm/animals' : '/app/farm/sell')}>{t('Stay on {plan}', { plan: t(plan.name) })}</Button>
+        <Button variant="ghost" onClick={() => navigate(what === 'animals' ? '/app/farm/animals' : what === 'members' ? '/app/team' : '/app/farm/sell')}>{t('Stay on {plan}', { plan: t(plan.name) })}</Button>
       </div>
     }>
       <TopBar title="" back />
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-[26px] font-bold tracking-tight">
-          {what === 'animals' ? t('You’ve reached {n} animals', { n: limitText(plan.limits.animals, t) }) : t('You have {n} products for sale', { n: mine.length })}
+          {what === 'animals' ? t('You’ve reached {n} animals', { n: limitText(plan.limits.animals, t) })
+            : what === 'members' ? t('Your team is full')
+              : t('You have {n} products for sale', { n: mine.length })}
         </h1>
         <p className="text-[15px] text-ink-muted">
           {what === 'animals'
             ? t('{plan} lets you keep {n} animals. Upgrade to add more.', { plan: t(plan.name), n: limitText(plan.limits.animals, t) })
+            : what === 'members' ? t('{plan} allows {n} people on the farm, you included. Upgrade to invite more.', { plan: t(plan.name), n: limitText(plan.limits.members, t) })
             : t('{plan} lets you sell {n} at a time. Take one off the market or upgrade to add {item}.', { plan: t(plan.name), n: limitText(plan.limits.listings, t), item: item || t('this one') })}
         </p>
       </div>

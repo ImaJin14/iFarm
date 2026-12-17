@@ -62,7 +62,7 @@ export function Market() {
           {shown.map((l) => (
             <Card key={l.id} className="flex flex-col overflow-hidden">
               <Link to={`/app/market/p/${l.id}`} className="relative">
-                <PhotoBox label={t('[Photo]')} className="h-28 rounded-none" tint={CATEGORY_TINT[l.category]} />
+                <PhotoBox label={t('[Photo]')} className="h-28 rounded-none" tint={CATEGORY_TINT[l.category]} src={l.photo} />
                 {isFresh(l) && <span className="absolute left-2 top-2 rounded-lg bg-white px-2 py-0.5 text-[11px] font-semibold text-forest">{t('Today')}</span>}
               </Link>
               <div className="flex flex-1 flex-col gap-1 p-3">
@@ -100,7 +100,7 @@ export function Product() {
       </div>
     }>
       <TopBar title="" back="/app/market" right={<BasketLink />} />
-      <PhotoBox label={t('[Product photo]')} className="h-56" tint={CATEGORY_TINT[l.category]} />
+      <PhotoBox label={t('[Product photo]')} className="h-56" tint={CATEGORY_TINT[l.category]} src={l.photo} />
       <div className="flex flex-col gap-1">
         {isFresh(l) && <span className="self-start rounded-[10px] bg-forest-soft px-2.5 py-1 text-xs font-semibold text-forest">{t('Listed today')}</span>}
         <h1 className="font-display text-[26px] font-bold tracking-tight">{l.name}</h1>
@@ -178,7 +178,7 @@ export function Basket() {
 }
 
 export function Checkout() {
-  const { db, t, fmt, settings, placeOrders } = useApp();
+  const { db, t, fmt, settings, placeOrders, startPayment } = useApp();
   const navigate = useNavigate();
   const lines = useCartLines();
   const canPickup = lines.every((l) => l.listing.pickup);
@@ -198,6 +198,12 @@ export function Checkout() {
     setBusy(true);
     try {
       const orders = await placeOrders({ fulfilment: mode, payMethod: pay });
+      if (pay !== 'cash' && orders.length) {
+        // Test mode: open the payment screen instead of a real provider.
+        const tx = await startPayment({ kind: 'order', refIds: orders.map((o) => o.id), amount: orders.reduce((s, o) => s + o.total, 0), currency: orders[0].currency, method: pay });
+        navigate(`/app/pay/${tx.id}`);
+        return;
+      }
       navigate(orders.length === 1 ? `/app/market/orders/${orders[0].id}` : '/app/market/orders');
     } finally {
       setBusy(false);
@@ -240,7 +246,7 @@ export function Checkout() {
             </label>
           ))}
         </Card>
-        <p className="text-xs text-ink-muted">{t('Options shown depend on your country. No money is taken in the app yet: you pay the farm the way you chose, and the farm confirms.')}</p>
+        <p className="text-xs text-ink-muted">{t('Options shown depend on your country. Payments run in test mode for now, so no real money is taken.')}</p>
       </section>
     </Screen>
   );
@@ -255,7 +261,8 @@ const STEPS = (o: Order) => [
 
 export function OrderTrack() {
   const { id } = useParams();
-  const { db, t, fmt, setOrderStatus } = useApp();
+  const { db, t, fmt, setOrderStatus, startPayment } = useApp();
+  const navigate = useNavigate();
   const o = db.orders.find((x) => x.id === id);
   if (!o) return <Screen><TopBar title={t('Your order')} back="/app/market/orders" /><Empty>{t('Order not found.')}</Empty></Screen>;
   const order = ['placed', 'confirmed', 'ready', 'received'];
@@ -268,6 +275,9 @@ export function OrderTrack() {
           : <Button variant={o.status === 'ready' ? 'primary' : 'ghost'} onClick={() => setOrderStatus(o, 'received')}>{t('I’ve received it')}</Button>
     }>
       <TopBar title={t('Your order')} back="/app/market/orders" />
+      {o.buyerId === db.profile?.id && o.paymentStatus === 'pending' && o.payMethod !== 'cash' && o.status !== 'declined' && (
+        <Button variant="accent" onClick={async () => { const tx = await startPayment({ kind: 'order', refIds: [o.id], amount: o.total, currency: o.currency, method: o.payMethod }); navigate(`/app/pay/${tx.id}`); }}>{t('Pay now · {total}', { total: fmt.money(o.total, o.currency) })}</Button>
+      )}
       <Card className="flex flex-col gap-2 p-4">
         <div className="flex justify-between text-sm font-semibold"><span>#{o.code}</span><span>{fmt.money(o.total, o.currency)}</span></div>
         {o.lines.map((l) => <div key={l.listingId} className="flex justify-between text-sm"><span>{l.qty} × {l.name}</span><span>{fmt.money(l.qty * l.price, o.currency)}</span></div>)}
